@@ -9,12 +9,58 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v3
         with: { gradle-version: '8.8' }
-      - run: gradle build --no-daemon
-      - uses: actions/upload-artifact@v4
-        with: { name: unseen-jar, path: build/libs/*.jar }
-      - name: Load test the JAR on a real Forge 1.20.1 server
+      - name: Unpack source and detect project root
         run: |
-          mkdir -p srv/mods && cp build/libs/*.jar srv/mods/ && cd srv
+          shopt -s nullglob
+          zips=(the-unseen-*.zip)
+          [ ${#zips[@]} -eq 1 ] || { echo "Ana dizinde tam 1 adet the-unseen-*.zip olmali, bulunan: ${#zips[@]}"; exit 1; }
+          rm -rf unz proj && unzip -q "${zips[0]}" -d unz
+          need="build.gradle settings.gradle gradle.properties src/main/java/com/unseen/TheUnseen.java src/main/resources/META-INF/mods.toml"
+          roots=()
+          while IFS= read -r f; do
+            d=$(dirname "$f"); ok=1
+            for n in $need; do [ -f "$d/$n" ] || ok=0; done
+            [ $ok -eq 1 ] && roots+=("$d")
+          done < <(find unz -name settings.gradle)
+          [ ${#roots[@]} -eq 1 ] || { echo "Gecerli proje koku bulunamadi veya birden fazla: ${#roots[@]}"; find unz -type f; exit 1; }
+          mv "${roots[0]}" proj
+          echo "Proje koku: ${roots[0]}"
+      - name: Build
+        working-directory: proj
+        run: gradle build --no-daemon
+      - name: Verify JAR contents
+        working-directory: proj
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, sys, tomllib, zipfile
+          def fail(msg): sys.exit('JAR GECERSIZ: ' + msg)
+          jars = glob.glob('build/libs/*.jar')
+          if len(jars) != 1: fail('tam 1 JAR beklenirdi: %s' % jars)
+          z = zipfile.ZipFile(jars[0])
+          if z.testzip(): fail('bozuk zip')
+          names = set(z.namelist())
+          res, src = 'src/main/resources', 'src/main/java'
+          need = [os.path.relpath(os.path.join(d, f), res) for d, _, fs in os.walk(res) for f in fs]
+          classes = [os.path.relpath(os.path.join(d, f), src)[:-5] + '.class'
+                     for d, _, fs in os.walk(src) for f in fs if f.endswith('.java')]
+          if not classes or 'com/unseen/TheUnseen.class' not in classes: fail('kaynak sinif yok')
+          missing = [n for n in need + classes + ['META-INF/mods.toml', 'pack.mcmeta'] if n not in names]
+          if missing: fail('eksik: %s' % missing)
+          toml = tomllib.loads(z.read('META-INF/mods.toml').decode('utf-8'))
+          if toml.get('modLoader') != 'javafml': fail('modLoader javafml degil')
+          if 'unseen' not in [m.get('modId') for m in toml.get('mods', [])]: fail('modId unseen yok')
+          deps = {d['modId'] for d in toml.get('dependencies', {}).get('unseen', [])}
+          if not {'forge', 'minecraft'} <= deps: fail('forge/minecraft bagimliligi yok')
+          data = [z.read(c) for c in classes]
+          for c, d in zip(classes, data):
+              if d[:4] != b'\xca\xfe\xba\xbe' or int.from_bytes(d[6:8], 'big') != 61:
+                  fail(c + ' Java 17 sinifi degil')
+          if not any(re.search(rb'm_\d+_', d) for d in data): fail('reobfJar calismamis (SRG adi yok)')
+          print('OK:', jars[0], len(classes), 'sinif,', len(need), 'kaynak')
+          PY
+      - name: Load test on a real Forge 1.20.1 server
+        run: |
+          mkdir -p srv/mods && cp proj/build/libs/*.jar srv/mods/ && cd srv
           curl -fsSLO https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0-installer.jar
           java -jar forge-1.20.1-47.2.0-installer.jar --installServer > install.log
           echo eula=true > eula.txt
@@ -24,4 +70,8 @@ jobs:
           cat server.log
           kill $PID 2>/dev/null || true
           grep -q 'Done (' server.log
+          grep -q 'unseen-1.20.1.*\.jar' logs/debug.log
           ! grep -E '(ERROR|Exception).*unseen' server.log
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with: { name: unseen-jar, path: proj/build/libs/*.jar, if-no-files-found: error }

@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["III", "NRN", "III"], "key": {"I": {"item": "minecraft:iron_nugget"}, "N": {"item": "minecraft:note_block"}, "R": {"item": "minecraft:redstone"}}, "result": {"item": "unseen:audio_recorder", "count": 1}}

@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/carpet", "render_type": "cutout", "textures": {"wool": "unseen:block/symbol"}}

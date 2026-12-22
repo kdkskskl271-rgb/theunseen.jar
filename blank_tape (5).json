@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["III", "PKP", "III"], "key": {"I": {"item": "minecraft:iron_nugget"}, "P": {"item": "minecraft:paper"}, "K": {"item": "minecraft:black_dye"}}, "result": {"item": "unseen:blank_tape", "count": 2}}

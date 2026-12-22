@@ -12,8 +12,8 @@ jobs:
       - name: Unpack source and detect project root
         run: |
           shopt -s nullglob
-          zips=(the-unseen-*.zip)
-          [ ${#zips[@]} -eq 1 ] || { echo "Ana dizinde tam 1 adet the-unseen-*.zip olmali, bulunan: ${#zips[@]}"; exit 1; }
+          zips=(unseen.jar.zi[p])
+          [ ${#zips[@]} -eq 1 ] || { echo "Ana dizinde tam 1 adet unseen.jar.zip olmali, bulunan: ${#zips[@]}"; exit 1; }
           rm -rf unz proj && unzip -q "${zips[0]}" -d unz
           need="build.gradle settings.gradle gradle.properties src/main/java/com/unseen/TheUnseen.java src/main/resources/META-INF/mods.toml"
           roots=()
